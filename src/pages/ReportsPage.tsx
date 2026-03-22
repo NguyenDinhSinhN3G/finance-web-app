@@ -11,18 +11,21 @@ import {
 } from "recharts";
 import * as api from "../api/financeApi";
 import { parseApiError } from "../api/client";
-import type { ReportResponse } from "../types/models";
+import type { BudgetUsageReport, ReportResponse } from "../types/models";
 import { dateInputsToUtcIsoRange, defaultReportRange } from "../utils/dateRange";
 import { formatVnd } from "../utils/format";
 
 type Granularity = "daily" | "weekly" | "monthly";
+type ReportTab = "summary" | "budget";
 
 export function ReportsPage(): React.ReactElement {
   const defaults = useMemo(() => defaultReportRange(), []);
   const [from, setFrom] = useState(defaults.from);
   const [to, setTo] = useState(defaults.to);
   const [granularity, setGranularity] = useState<Granularity>("daily");
+  const [tab, setTab] = useState<ReportTab>("summary");
   const [report, setReport] = useState<ReportResponse | null>(null);
+  const [budgetReport, setBudgetReport] = useState<BudgetUsageReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -31,18 +34,26 @@ export function ReportsPage(): React.ReactElement {
     setLoading(true);
     try {
       const { from: f, to: t } = dateInputsToUtcIsoRange(from, to);
-      let data: ReportResponse;
-      if (granularity === "daily") data = await api.fetchReportDaily(f, t);
-      else if (granularity === "weekly") data = await api.fetchReportWeekly(f, t);
-      else data = await api.fetchReportMonthly(f, t);
-      setReport(data);
+      if (tab === "summary") {
+        let data: ReportResponse;
+        if (granularity === "daily") data = await api.fetchReportDaily(f, t);
+        else if (granularity === "weekly") data = await api.fetchReportWeekly(f, t);
+        else data = await api.fetchReportMonthly(f, t);
+        setReport(data);
+        setBudgetReport(null);
+      } else {
+        const b = await api.fetchBudgetUsageReport(f, t, granularity);
+        setBudgetReport(b);
+        setReport(null);
+      }
     } catch (e) {
       setReport(null);
+      setBudgetReport(null);
       setError(parseApiError(e));
     } finally {
       setLoading(false);
     }
-  }, [from, to, granularity]);
+  }, [from, to, granularity, tab]);
 
   useEffect(() => {
     void fetchReport();
@@ -62,8 +73,31 @@ export function ReportsPage(): React.ReactElement {
       <div>
         <h1 className="text-2xl font-semibold text-slate-900">Báo cáo</h1>
         <p className="text-sm text-slate-500">
-          Thu chi theo khoảng ngày; kèm <strong>số dư còn lại</strong> từng ví và tổng (tại thời điểm tải).
+          <strong>Tổng hợp thu chi:</strong> theo khoảng ngày; kèm số dư từng ví.{" "}
+          <strong>Hạn mức chi:</strong> so sánh chi tiêu (chỉ giao dịch chi) với hạn mức phân bổ theo ngày / tuần / tháng
+          (hạn mức tháng chia đều theo số ngày trong tháng lịch).
         </p>
+      </div>
+
+      <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setTab("summary")}
+          className={`rounded-lg px-4 py-2 text-sm font-medium ${
+            tab === "summary" ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          Tổng hợp thu chi
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("budget")}
+          className={`rounded-lg px-4 py-2 text-sm font-medium ${
+            tab === "budget" ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          Hạn mức chi
+        </button>
       </div>
 
       <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -109,7 +143,11 @@ export function ReportsPage(): React.ReactElement {
 
       {error && <p className="text-sm text-red-600">{error}</p>}
 
-      {report && (
+      {tab === "budget" && budgetReport && (
+        <BudgetUsageSection report={budgetReport} granularity={granularity} />
+      )}
+
+      {tab === "summary" && report && (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <SummaryCard label="Tổng thu (trong kỳ)" value={report.totalIncome} className="text-emerald-700" />
@@ -194,6 +232,72 @@ export function ReportsPage(): React.ReactElement {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+function BudgetUsageSection({
+  report,
+  granularity,
+}: {
+  report: BudgetUsageReport;
+  granularity: Granularity;
+}): React.ReactElement {
+  if (report.categories.length === 0) {
+    return (
+      <div className="rounded-xl border border-amber-100 bg-amber-50/80 p-4 text-sm text-amber-900">
+        Bạn chưa đặt hạn mức chi tháng cho danh mục nào. Vào mục <strong>Danh mục</strong> để nhập hạn mức (VND/tháng),
+        sau đó quay lại đây.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <p className="text-sm text-slate-600">
+        Hạn mức tháng theo từng danh mục; phân bổ theo kỳ = tổng (hạn tháng ÷ số ngày trong tháng) cho từng ngày dương
+        lịch nằm trong kỳ và trong khoảng ngày bạn chọn.
+      </p>
+      {report.categories.map((cat) => (
+        <div key={cat.categoryId} className="rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-100 px-4 py-3">
+            <h2 className="font-medium text-slate-900">{cat.categoryName}</h2>
+            <p className="text-xs text-slate-500">Hạn mức tháng: {formatVnd(cat.monthlyExpenseLimit)}</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-left text-sm">
+              <thead className="bg-slate-50 text-slate-600">
+                <tr>
+                  <th className="px-4 py-2 font-medium">Kỳ</th>
+                  <th className="px-4 py-2 font-medium text-right">Hạn mức phân bổ</th>
+                  <th className="px-4 py-2 font-medium text-right">Đã chi</th>
+                  <th className="px-4 py-2 font-medium text-right">Còn lại</th>
+                  <th className="px-4 py-2 font-medium text-right">% dùng</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cat.buckets.map((b) => (
+                  <tr key={b.key} className="border-t border-slate-50">
+                    <td className="px-4 py-2">{formatBucketLabel(b.key, granularity)}</td>
+                    <td className="px-4 py-2 text-right">{formatVnd(b.budgetAllowance)}</td>
+                    <td className="px-4 py-2 text-right text-rose-600">{formatVnd(b.expense)}</td>
+                    <td
+                      className={`px-4 py-2 text-right font-medium ${
+                        b.remaining < 0 ? "text-amber-700" : "text-slate-800"
+                      }`}
+                    >
+                      {formatVnd(b.remaining)}
+                    </td>
+                    <td className="px-4 py-2 text-right text-slate-600">
+                      {b.percentUsed != null ? `${b.percentUsed}%` : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

@@ -2,7 +2,9 @@ import { api } from "./client";
 import type {
   Account,
   AuthResponse,
+  BudgetUsageReport,
   Category,
+  CategoryBudget,
   DashboardSummary,
   PagedResult,
   ReportResponse,
@@ -109,6 +111,33 @@ export async function updateCategory(id: string, body: { name: string }): Promis
 
 export async function deleteCategory(id: string): Promise<void> {
   await api.delete(`/api/categories/${id}`);
+}
+
+export async function fetchCategoryBudgets(): Promise<CategoryBudget[]> {
+  const { data } = await api.get<CategoryBudget[]>("/api/category-budgets");
+  return data;
+}
+
+export async function upsertCategoryBudget(categoryId: string, monthlyExpenseLimit: number): Promise<CategoryBudget> {
+  const { data } = await api.put<CategoryBudget>(`/api/category-budgets/${categoryId}`, {
+    monthlyExpenseLimit,
+  });
+  return data;
+}
+
+export async function deleteCategoryBudget(categoryId: string): Promise<void> {
+  await api.delete(`/api/category-budgets/${categoryId}`);
+}
+
+export async function fetchBudgetUsageReport(
+  from: string,
+  to: string,
+  granularity: "daily" | "weekly" | "monthly",
+): Promise<BudgetUsageReport> {
+  const { data } = await api.get<BudgetUsageReport>("/api/reports/budget-usage", {
+    params: { from, to, granularity },
+  });
+  return data;
 }
 
 export async function fetchAccounts(): Promise<Account[]> {

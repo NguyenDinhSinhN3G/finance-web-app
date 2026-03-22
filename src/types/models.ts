@@ -107,3 +107,33 @@ export interface DashboardSummary {
   hasNegativeBalance: boolean;
   walletBalances?: Account[];
 }
+
+export interface CategoryBudget {
+  categoryId: string;
+  categoryName: string;
+  monthlyExpenseLimit: number;
+}
+
+export interface BudgetUsageBucket {
+  key: string;
+  periodStartUtc: string;
+  periodEndUtc: string;
+  expense: number;
+  budgetAllowance: number;
+  remaining: number;
+  percentUsed: number | null;
+}
+
+export interface CategoryBudgetUsage {
+  categoryId: string;
+  categoryName: string;
+  monthlyExpenseLimit: number;
+  buckets: BudgetUsageBucket[];
+}
+
+export interface BudgetUsageReport {
+  granularity: string;
+  fromUtc: string;
+  toUtc: string;
+  categories: CategoryBudgetUsage[];
+}
